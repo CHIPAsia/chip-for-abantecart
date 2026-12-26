@@ -350,6 +350,7 @@ class ControllerResponsesExtensionChip extends AController
     }
 
     if ( !isset($_SERVER['HTTP_X_SIGNATURE']) ) {
+      header( 'HTTP/1.1 403 Forbidden', true, 403 );
       exit('No X Signature received from headers');
     }
 
@@ -362,16 +363,29 @@ class ControllerResponsesExtensionChip extends AController
 
     $event_type = $webhook['event_type'];
 
-    if (!in_array($event_type, ['purchase.paid'])) {
+    if (!in_array($event_type, ['purchase.paid'], true)) {
       exit('No supported event type');
     }
 
-    $public_key = $this->config->get('chip_public_key');
+    // The stored key may contain literal "\n" sequences from a double-encoded
+    // gateway response; normalise at the point of use so the check cannot fail
+    // open (or spuriously reject) because of key formatting.
+    $public_key = str_replace(
+      array( '\\n', '\\r' ),
+      array( "\n", '' ),
+      (string) $this->config->get('chip_public_key')
+    );
 
-    if ( openssl_verify( $content,  base64_decode($_SERVER['HTTP_X_SIGNATURE']), $public_key, 'sha256WithRSAEncryption' ) != 1 ) {
-      // This verification method cannot be used due to AbanteCart cleaning of $_SERVER variable
-      // header( 'Forbidden', true, 403 );
-      // exit('Invalid X Signature');
+    $signature = base64_decode( (string) $_SERVER['HTTP_X_SIGNATURE'], true );
+
+    if ( $public_key === ''
+      || @openssl_pkey_get_public( $public_key ) === false
+      || $signature === false
+      || $signature === ''
+      || openssl_verify( $content, $signature, $public_key, 'sha256WithRSAEncryption' ) !== 1
+    ) {
+      header( 'HTTP/1.1 403 Forbidden', true, 403 );
+      exit('Invalid X Signature');
     }
 
     $chip = ChipApiCurl::get_instance( $this->config->get( 'chip_api_secret' ), '' );

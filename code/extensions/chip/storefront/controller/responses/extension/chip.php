@@ -436,8 +436,13 @@ class ControllerResponsesExtensionChip extends AController
   protected function log_webhook_error( $message ) {
     $entry = 'CHIP webhook: ' . $message;
 
-    if ( isset($this->log) && is_object($this->log) && method_exists($this->log, 'write') ) {
-      $this->log->write($entry);
+    $log = null;
+    if ( isset($this->registry) && is_object($this->registry) && method_exists($this->registry, 'get') ) {
+      $log = $this->registry->get('log');
+    }
+
+    if ( is_object($log) && method_exists($log, 'write') ) {
+      $log->write($entry);
     } else {
       error_log($entry);
     }

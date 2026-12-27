@@ -50,18 +50,43 @@ class TestLog
     }
 }
 
+class TestRegistry
+{
+    private $services;
+
+    public function __construct(array $services = array())
+    {
+        $this->services = $services;
+    }
+
+    public function get($key)
+    {
+        return array_key_exists($key, $this->services) ? $this->services[$key] : null;
+    }
+
+    public function set($key, $value)
+    {
+        $this->services[$key] = $value;
+    }
+}
+
 class AController
 {
     public $config;
     public $request;
-    public $log;
+    protected $registry;
 
     public function __construct(array $configValues = array(), $method = 'POST')
     {
         $this->config = new TestConfig($configValues);
         $this->request = new TestRequest();
         $this->request->method = $method;
-        $this->log = new TestLog();
+        $this->registry = new TestRegistry(array('log' => new TestLog()));
+    }
+
+    public function __get($key)
+    {
+        return $this->registry->get($key);
     }
 }
 
@@ -97,6 +122,11 @@ class TestableChipController extends ControllerResponsesExtensionChip
     public function call_verify($content, $signatureHeader)
     {
         return $this->verify_webhook_signature($content, $signatureHeader);
+    }
+
+    public function set_log_service($log)
+    {
+        $this->registry->set('log', $log);
     }
 }
 
@@ -211,6 +241,23 @@ check(
 check(
     stripos($logs[0], 'BEGIN') === false,
     'key configuration log does not leak key material'
+);
+
+// 4c. Unavailable logger falls back to PHP error_log.
+$errorLog = tempnam(sys_get_temp_dir(), 'chip_webhook_log_');
+$previousErrorLog = ini_get('error_log');
+ini_set('error_log', $errorLog);
+$controller = newController('');
+$controller->set_log_service(null);
+$result = callCallback($controller, $payload, $validSignature);
+$errorLogContents = file_get_contents($errorLog);
+ini_set('error_log', $previousErrorLog);
+unlink($errorLog);
+check($result['aborted'] && $result['status'] === 403, 'unavailable logger still returns 403');
+check(
+    strpos($errorLogContents, 'CHIP webhook:') !== false
+    && stripos($errorLogContents, 'chip_public_key is empty') !== false,
+    'unavailable logger falls back to PHP error_log'
 );
 
 // 5. Invalid signatures return 403.

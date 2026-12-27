@@ -350,42 +350,31 @@ class ControllerResponsesExtensionChip extends AController
     }
 
     if ( !isset($_SERVER['HTTP_X_SIGNATURE']) ) {
-      header( 'HTTP/1.1 403 Forbidden', true, 403 );
-      exit('No X Signature received from headers');
+      $this->webhook_abort( 403, 'No X Signature received from headers' );
     }
 
-    if ( empty($content = file_get_contents('php://input')) ) {
-      exit('No input received');
+    $content = $this->get_webhook_input();
+    if ( $content === false || $content === '' ) {
+      $this->webhook_abort( 400, 'No input received' );
     }
 
-    $this->load->library('json');
-    $webhook = AJson::decode($content, true);
+    // Verify authenticity before decoding or filtering the payload so every
+    // callback is subject to the signature check.
+    if ( !$this->verify_webhook_signature( $content, $_SERVER['HTTP_X_SIGNATURE'] ) ) {
+      $this->webhook_abort( 403, 'Invalid X Signature' );
+    }
 
-    $event_type = $webhook['event_type'];
+    $decoded = json_decode( $content );
+    if ( json_last_error() !== JSON_ERROR_NONE || !is_object( $decoded ) ) {
+      $this->webhook_abort( 400, 'Invalid JSON payload' );
+    }
+
+    $webhook = json_decode( $content, true );
+
+    $event_type = isset($webhook['event_type']) ? $webhook['event_type'] : null;
 
     if (!in_array($event_type, ['purchase.paid'], true)) {
       exit('No supported event type');
-    }
-
-    // The stored key may contain literal "\n" sequences from a double-encoded
-    // gateway response; normalise at the point of use so the check cannot fail
-    // open (or spuriously reject) because of key formatting.
-    $public_key = str_replace(
-      array( '\\n', '\\r' ),
-      array( "\n", '' ),
-      (string) $this->config->get('chip_public_key')
-    );
-
-    $signature = base64_decode( (string) $_SERVER['HTTP_X_SIGNATURE'], true );
-
-    if ( $public_key === ''
-      || @openssl_pkey_get_public( $public_key ) === false
-      || $signature === false
-      || $signature === ''
-      || openssl_verify( $content, $signature, $public_key, 'sha256WithRSAEncryption' ) !== 1
-    ) {
-      header( 'HTTP/1.1 403 Forbidden', true, 403 );
-      exit('Invalid X Signature');
     }
 
     $chip = ChipApiCurl::get_instance( $this->config->get( 'chip_api_secret' ), '' );
@@ -417,5 +406,82 @@ class ControllerResponsesExtensionChip extends AController
 
       $this->model_extension_chip->release_lock($order_id);
     }
+  }
+
+  /**
+   * Read the raw webhook request body.
+   */
+  protected function get_webhook_input() {
+    return file_get_contents('php://input');
+  }
+
+  /**
+   * Normalise and return the configured webhook public key.
+   *
+   * The stored key may contain literal "\n" sequences from a double-encoded
+   * gateway response; normalise at the point of use so the check cannot fail
+   * open (or spuriously reject) because of key formatting.
+   */
+  protected function get_webhook_public_key() {
+    return str_replace(
+      array( '\\n', '\\r' ),
+      array( "\n", '' ),
+      (string) $this->config->get('chip_public_key')
+    );
+  }
+
+  /**
+   * Record a webhook diagnostic message without leaking key material.
+   */
+  protected function log_webhook_error( $message ) {
+    $entry = 'CHIP webhook: ' . $message;
+
+    if ( isset($this->log) && is_object($this->log) && method_exists($this->log, 'write') ) {
+      $this->log->write($entry);
+    } else {
+      error_log($entry);
+    }
+  }
+
+  /**
+   * Verify the X-Signature header against the raw request body.
+   *
+   * Returns false for both a merchant-side key configuration problem and an
+   * invalid signature; the caller maps both to 403, while key configuration
+   * problems are logged distinctly here so administrators can diagnose them.
+   */
+  protected function verify_webhook_signature( $content, $signature_header ) {
+    $public_key = $this->get_webhook_public_key();
+
+    if ( $public_key === '' ) {
+      $this->log_webhook_error( 'webhook public key is not configured (chip_public_key is empty); cannot verify X-Signature' );
+      return false;
+    }
+
+    $pkey = @openssl_pkey_get_public( $public_key );
+    if ( $pkey === false ) {
+      $this->log_webhook_error( 'stored chip_public_key is not a usable PEM public key; re-save the CHIP settings' );
+      return false;
+    }
+
+    $signature = base64_decode( (string) $signature_header, true );
+    if ( $signature === false || $signature === '' ) {
+      return false;
+    }
+
+    return openssl_verify( $content, $signature, $pkey, 'sha256WithRSAEncryption' ) === 1;
+  }
+
+  /**
+   * Terminate webhook processing with the given HTTP status.
+   */
+  protected function webhook_abort( $status, $message ) {
+    $reason = $status === 403 ? 'Forbidden' : ( $status === 400 ? 'Bad Request' : 'Error' );
+
+    if ( function_exists('http_response_code') ) {
+      http_response_code($status);
+    }
+    header( 'HTTP/1.1 ' . $status . ' ' . $reason, true, $status );
+    exit($message);
   }
 }

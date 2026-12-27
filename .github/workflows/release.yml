@@ -16,11 +16,13 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Create extension zip
         run: |
           zip -r chip-abantecart.zip . \
-            -x "*.git*" "*.DS_Store" ".github/*"
+            -x "*.git*" "*.DS_Store" ".github/*" "tests/*"
 
       - name: Upload release asset
         run: |

@@ -267,7 +267,7 @@ $base = runHook(
 );
 check(count(ChipApiCurl::$calls) === 1, 'changed credentials still attempt a public-key fetch');
 check(count($base->extension_manager->calls) === 0, 'failed refresh does not save an empty public key');
-check(isset($base->session->data['error']) && stripos($base->session->data['error'], 'existing public key was kept') !== false, 'failed refresh shows an admin error');
+check(isset($base->session->data['error']) && stripos($base->session->data['error'], 'Webhook verification will fail until CHIP settings are re-saved successfully') !== false && stripos($base->session->data['error'], 'existing public key was kept') === false, 'failed refresh shows an admin error warning webhook verification will fail');
 check(!isset($base->session->data['success']), 'failed refresh clears the success notice so the error is visible');
 
 // 3. Error-array response is treated as failure, not persisted as a key.

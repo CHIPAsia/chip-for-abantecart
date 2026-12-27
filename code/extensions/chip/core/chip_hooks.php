@@ -183,7 +183,7 @@ class ExtensionChip extends Extension
         if ( !ChipApiCurl::is_valid_public_key($public_key) ) {
           $this->public_key_refresh_error(
             $that,
-            'CHIP public key could not be refreshed from the gateway. The existing public key was kept; re-save CHIP settings once the gateway is reachable.'
+            'CHIP public key could not be refreshed from the gateway. Webhook verification will fail until CHIP settings are re-saved successfully with a reachable gateway.'
           );
           return;
         }

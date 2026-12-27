@@ -1,5 +1,13 @@
 == Changelog ==
 
+## [1.2.2] - 2026-12-26
+
+### Security
+- Webhook `purchase.paid` callbacks now verify CHIP's RSA-SHA256 signature against the merchant webhook public key; requests with missing headers, invalid signatures, or an unusable public key are rejected with HTTP 403, and non-object JSON payloads return HTTP 400.
+- Admin settings validation only persists a valid PEM public key; a failed refresh keeps the existing key and reports an error instead of overwriting it with an empty value.
+- Public keys are normalized when compared, so keys stored with literal escaped newlines by older versions still verify after update.
+- Webhook diagnostics now log through AbanteCart's logger where available, with an error_log fallback.
+
 ## [1.2.1] - 2026-12-16
 
 ### Security

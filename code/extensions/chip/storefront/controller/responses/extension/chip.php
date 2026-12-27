@@ -78,7 +78,7 @@ class ControllerResponsesExtensionChip extends AController
           'failure_redirect' => $redirect_url,
           'cancel_redirect'  => $redirect_url,
           'send_receipt'     => $send_rec,
-          'creator_agent'    => 'AbanteCart: 1.0.0',
+          'creator_agent'    => 'AbanteCart: 1.2.2',
           'reference'        => $order_id,
           // Todo: update to abantecart
           'platform'         => 'web',

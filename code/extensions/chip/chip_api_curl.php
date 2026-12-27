@@ -90,6 +90,31 @@ class ChipApiCurl
     return $result;
   }
 
+  // Keys stored by older versions may contain literal "\n" sequences from a
+  // double-encoded gateway response. Normalise before validating or using them.
+  public static function normalize_public_key($public_key)
+  {
+    if (!is_string($public_key)) {
+      return '';
+    }
+
+    return trim(str_replace(
+      array( '\\n', '\\r' ),
+      array( "\n", '' ),
+      $public_key
+    ));
+  }
+
+  public static function is_valid_public_key($public_key)
+  {
+    $normalized = self::normalize_public_key($public_key);
+    if ($normalized === '') {
+      return false;
+    }
+
+    return @openssl_pkey_get_public($normalized) !== false;
+  }
+
   public function public_key()
   {
     $result = $this->call('GET', "/public_key/");
